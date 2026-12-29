@@ -28,10 +28,18 @@ export default async function handler(req, res) {
   }
 
   const data = await tmapRes.json();
-  const props = data.features?.[0]?.properties ?? {};
+  const features = data.features ?? [];
+  const props = features[0]?.properties ?? {};
+
+  // 211~217: TMAP 보행자 경로의 횡단보도 안내 코드
+  const crosswalkCodes = new Set([211, 212, 213, 214, 215, 216, 217]);
+  const crosswalks = features.filter(
+    (f) => f.geometry?.type === "Point" && crosswalkCodes.has(Number(f.properties?.turnType))
+  ).length;
 
   return res.status(200).json({
     totalDistance: props.totalDistance ?? null,
     totalTime: props.totalTime ?? null,
+    crosswalks,
   });
 }
