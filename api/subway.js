@@ -74,23 +74,24 @@ export default async function handler(req, res) {
     const trains = list
       .map((t) => {
         let sec = Number(t.barvlDt);
+        const msg = String(t.arvlMsg2 || "");
         if (!Number.isFinite(sec) || sec <= 0) {
-          const m = String(t.arvlMsg2 || "").match(/(\d+)\s*분/);
-          const s = String(t.arvlMsg2 || "").match(/(\d+)\s*초/);
+          const m = msg.match(/(\d+)\s*분/);
+          const s = msg.match(/(\d+)\s*초/);
           if (m || s) sec = (m ? Number(m[1]) * 60 : 0) + (s ? Number(s[1]) : 0);
-          else sec = 0;
+          else if (/도착|진입/.test(msg)) sec = 30;
+          else sec = 9999;
         }
         return {
           line: LINE_MAP[t.subwayId] || "전철",
           trainLineNm: t.trainLineNm || "",
           updnLine: t.updnLine || "",
-          arvlMsg2: t.arvlMsg2 || "",
+          arvlMsg2: msg,
           barvlDt: sec,
         };
       })
-      .filter((t) => t.barvlDt > 0)
       .sort((a, b) => a.barvlDt - b.barvlDt)
-      .slice(0, 6);
+      .slice(0, 8);
 
     return res.status(200).json({ region, station, trains });
   } catch (err) {
