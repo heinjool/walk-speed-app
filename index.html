@@ -19,10 +19,22 @@ h1{font-size:1.35rem;margin:0 0 1rem}
 small{display:block;color:var(--sub)}
 .tight{color:var(--warn);font-weight:700}
 fieldset{border:1px solid var(--line);margin:1.25rem 0 0;padding:.5rem 1rem 1rem}
-label{display:flex;justify-content:space-between;align-items:center;margin-top:.6rem;gap:1rem}
+label{display:flex;justify-content:space-between;align-items:center;margin-top:.6rem;gap:.75rem}
+.field{position:relative;margin-top:.6rem}
+.field-row{display:flex;align-items:center;gap:.5rem}
+.field-tag{min-width:2.3rem;font-weight:700;flex-shrink:0}
+input[type=text]{flex:1;min-width:0;min-height:44px;font:inherit;padding:.55rem .75rem;background:var(--card);color:var(--ink);border:2px solid var(--go);border-radius:6px}
 input[type=number]{width:6rem;font:inherit;padding:.4rem .5rem;min-height:40px;background:var(--card);color:var(--ink);border:1px solid var(--line);text-align:right;border-radius:6px}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--go);cursor:pointer}
-input:focus-visible{outline:3px solid var(--go)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--go);outline-offset:1px}
+.results{position:absolute;left:2.8rem;right:0;top:100%;z-index:20;background:var(--card);border:1.5px solid var(--line);border-top:none;border-radius:0 0 8px 8px;max-height:15rem;overflow-y:auto;box-shadow:0 8px 20px rgba(0,0,0,.18)}
+.results[hidden]{display:none}
+.results button{width:100%;display:block;text-align:left;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:.65rem .8rem;min-height:44px;background:var(--card);font:inherit;cursor:pointer}
+.results button:last-child{border-bottom:none}
+.results button:hover,.results button:focus{background:rgba(20,87,217,.1)}
+.results .addr{display:block;font-size:.8rem;color:var(--sub);margin-top:.1rem}
+.results .empty{padding:.7rem .8rem;font-size:.88rem;color:var(--sub)}
+.gps-btn{min-height:44px;padding:0 .75rem;white-space:nowrap;flex-shrink:0;font-size:.9rem;font-weight:700}
 .nv{display:block;text-align:center;padding:.7rem;margin-top:.5rem;border:2px solid var(--go);color:var(--go);font-weight:700;text-decoration:none;border-radius:6px}
 h2{font-size:1.1rem}
 #walkOut .big:nth-child(2),#out .row:nth-child(2){border-left-color:#2b8a3e}
@@ -34,33 +46,54 @@ h2{font-size:1.1rem}
 details{margin-top:1.5rem;font-size:.9rem;color:var(--sub)}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 details input[type=number]{font-size:.9rem}
-select,button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);background:var(--card);border:2px solid var(--go);border-radius:6px;opacity:1;min-height:44px;cursor:pointer}
-.swap-row{display:flex;align-items:center;gap:.6rem;margin:.6rem 0}
+button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);background:var(--card);border:2px solid var(--go);border-radius:6px;opacity:1;min-height:44px;cursor:pointer}
+.swap-row{display:flex;align-items:center;gap:.6rem;margin:.7rem 0}
 .swap-row button{margin:0;white-space:nowrap;flex-shrink:0}
 #distBox{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:.4rem;padding:0 .8rem;background:var(--card);border:1.5px solid var(--line);border-radius:6px;font-size:.9rem;color:var(--sub)}
 #distBox b{font-size:1.05rem;color:var(--ink);white-space:nowrap}
 #lightInfo{margin:.8rem 0 .6rem;padding:.55rem .85rem;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:.95rem;color:var(--sub);display:flex;justify-content:space-between;align-items:center;gap:.5rem}
 #lightInfo b{color:var(--ink);white-space:nowrap}
+#gpsMsg{margin:.3rem 0 0;min-height:1em;color:var(--warn)}
 </style>
 </head>
 <body>
 <main>
 <h1>어디에서 어디로 갈까요?</h1>
-<label><span>출발</span><select id="from" style="flex:1;min-width:0;font:inherit;padding:.7rem"></select></label>
-<label><span>도착</span><select id="to" style="flex:1;min-width:0;font:inherit;padding:.7rem"></select></label>
+
+<div class="field">
+  <div class="field-row">
+    <span class="field-tag">출발</span>
+    <input type="text" id="from" placeholder="장소·주소 검색 (예: 강남역)" autocomplete="off">
+    <button type="button" id="gps" class="gps-btn">내 위치</button>
+  </div>
+  <div id="fromRes" class="results" hidden></div>
+</div>
+
+<div class="field">
+  <div class="field-row">
+    <span class="field-tag">도착</span>
+    <input type="text" id="to" placeholder="장소·주소 검색 (예: 과천역)" autocomplete="off">
+  </div>
+  <div id="toRes" class="results" hidden></div>
+</div>
+<small id="gpsMsg" aria-live="polite"></small>
+
 <div class="swap-row">
   <button type="button" id="swap" style="font:inherit;padding:.4rem .8rem">출발·도착 바꾸기</button>
   <div id="distBox" aria-live="polite"><span id="distTag">실제 거리</span><b id="distVal">–</b></div>
 </div>
+
 <p id="nvWrap"><a class="nv" href="#">네이버지도로 도보 길찾기</a><a class="nv" href="#">네이버지도로 대중교통 길찾기</a><a class="nv" target="_blank" rel="noopener" href="#">웹에서 도착지 찾기</a></p>
 <div id="lightInfo" aria-live="polite"><span>횡단보도 (신호 추정)</span><b id="lightVal">–</b></div>
 <p id="walkOut"></p>
 <small id="distNote">실제 도보 거리를 불러오는 중이에요...</small>
+
 <h2>버스를 탈 때 비교</h2>
 <p id="route"></p>
 <p id="tip" aria-live="polite"></p>
 <div id="out"></div>
 <label style="min-height:44px;cursor:pointer"><span>달리기도 추천받기</span><input type="checkbox" id="run"></label>
+
 <details>
   <summary>직접 입력하기 (신호 대기·거리·버스 시간·내 속도)</summary>
   <label>신호등 하나당 대기 (초)<input type="number" id="lw" value="60" min="0"></label>
@@ -90,17 +123,39 @@ const memoryCache = new Map();
 let reqSeq = 0;
 let currentLights = 0;
 
-// 입력한 시속(km/h)을 상·하단 카드 모두 동일하게 적용
+const known = {
+  '엔조이 인형뽑기': [37.4286946, 126.9931822],
+  '코피 (카페)': [37.4285909, 126.991521],
+  '커피케빈 (과천타워)': [37.4269383, 126.9919919],
+  '정부과천청사역 11번 출구': [37.428646, 126.991725],
+  '범계역 2번 출구': [37.389854, 126.950627],
+  '투썸플레이스 관문로 92': [37.4295034, 126.9909993],
+  '정부과천청사역 1번 출구': [37.426502, 126.989778],
+  '과천역 1번 출구': [37.433652, 126.99767],
+  '정부과천청사역 5번 출구': [37.4248663, 126.9907564],
+  '과천문원중학교': [37.4231454, 126.995691]
+};
+
+const favorites = Object.entries(known).map(([name, [lat, lng]]) => ({
+  name,
+  address: '자주 가는 장소',
+  lat,
+  lng
+}));
+
+const selected = {
+  from: { name: '정부과천청사역 1번 출구', lat: known['정부과천청사역 1번 출구'][0], lng: known['정부과천청사역 1번 출구'][1] },
+  to: { name: '과천역 1번 출구', lat: known['과천역 1번 출구'][0], lng: known['과천역 1번 출구'][1] }
+};
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const mins = (d, s) => d * 0.06 / s;
 function light() {
   return Math.max(0, currentLights) * Math.max(0, +$('lw').value || 0) / 60;
 }
 function updateLightUI(count, note) {
   currentLights = Math.max(0, Number(count) || 0);
-  if (note) {
-    $('lightVal').textContent = note;
-    return;
-  }
+  if (note) { $('lightVal').textContent = note; return; }
   const waitMin = light();
   const waitText = waitMin > 0 ? ` · 대기 약 ${Number.isInteger(waitMin) ? waitMin : waitMin.toFixed(1)}분` : '';
   $('lightVal').textContent = `${currentLights}개${waitText}`;
@@ -115,10 +170,18 @@ function saveCache(obj) {
   catch {}
 }
 function routeKey(A, B) {
-  return `${A[1].toFixed(5)},${A[0].toFixed(5)}->${B[1].toFixed(5)},${B[0].toFixed(5)}`;
+  return `${A.lng.toFixed(5)},${A.lat.toFixed(5)}->${B.lng.toFixed(5)},${B.lat.toFixed(5)}`;
 }
 
-async function fetchWalkDistance(a, b, A, B) {
+function dist(A, B) {
+  return Math.round(Math.hypot((A.lat - B.lat) * 111000, (A.lng - B.lng) * 88400) / 10) * 10;
+}
+function real(a, b) {
+  const s = { '과천문원중학교|투썸플레이스 관문로 92': 1300, '과천문원중학교|정부과천청사역 5번 출구': 515 };
+  return s[a + '|' + b] || s[b + '|' + a];
+}
+
+async function fetchWalkDistance(A, B) {
   const key = routeKey(A, B);
   if (memoryCache.has(key)) return { ...memoryCache.get(key), source: 'cache' };
 
@@ -131,12 +194,12 @@ async function fetchWalkDistance(a, b, A, B) {
 
   try {
     const params = new URLSearchParams({
-      startX: A[1], // 경도
-      startY: A[0], // 위도
-      endX: B[1],
-      endY: B[0],
-      startName: a,
-      endName: b
+      startX: A.lng,
+      startY: A.lat,
+      endX: B.lng,
+      endY: B.lat,
+      startName: A.name,
+      endName: B.name
     });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -155,11 +218,126 @@ async function fetchWalkDistance(a, b, A, B) {
     return { ...entry, source: 'tmap' };
   } catch (err) {
     console.warn('TMAP 실제 거리 조회 실패, 기본 거리 사용:', err);
-    const saved = real(a, b);
+    const saved = real(A.name, B.name);
     if (saved) return { distance: saved, crosswalks: 0, source: 'saved' };
     return { distance: dist(A, B), crosswalks: 0, source: 'straight' };
   }
 }
+
+function renderResults(which, items, emptyText) {
+  const box = $(which + 'Res');
+  if (!items.length) {
+    box.innerHTML = `<div class="empty">${esc(emptyText)}</div>`;
+    box.hidden = false;
+    return;
+  }
+  box.innerHTML = items.map((p, idx) =>
+    `<button type="button" data-idx="${idx}">${esc(p.name)}<span class="addr">${esc(p.address)}</span></button>`
+  ).join('');
+  box.hidden = false;
+  box._items = items;
+}
+
+const searchTimers = {};
+const searchSeq = { from: 0, to: 0 };
+
+function setupSearch(which) {
+  const input = $(which);
+  const box = $(which + 'Res');
+
+  input.addEventListener('focus', () => {
+    if (!input.value.trim()) {
+      renderResults(which, favorites, '');
+    } else {
+      input.select();
+    }
+  });
+
+  input.addEventListener('input', () => {
+    const q = input.value.trim();
+    clearTimeout(searchTimers[which]);
+    if (!q) {
+      renderResults(which, favorites, '');
+      return;
+    }
+    if (q.length < 2) {
+      renderResults(which, [], '2글자 이상 입력해 주세요.');
+      return;
+    }
+    renderResults(which, [], '검색 중...');
+    searchTimers[which] = setTimeout(async () => {
+      const mySeq = ++searchSeq[which];
+      try {
+        const res = await fetch(`/api/search-place?q=${encodeURIComponent(q)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (mySeq !== searchSeq[which]) return;
+        renderResults(which, data.places || [], '검색 결과가 없어요.');
+      } catch {
+        if (mySeq !== searchSeq[which]) return;
+        renderResults(which, [], '검색 중 오류가 났어요. 잠시 후 다시 시도해 주세요.');
+      }
+    }, 300);
+  });
+
+  box.addEventListener('mousedown', e => {
+    const btn = e.target.closest('button[data-idx]');
+    if (!btn) return;
+    e.preventDefault();
+    const p = box._items?.[Number(btn.dataset.idx)];
+    if (!p) return;
+    selected[which] = { name: p.name, lat: p.lat, lng: p.lng };
+    input.value = p.name;
+    box.hidden = true;
+    $('gpsMsg').textContent = '';
+    changed();
+  });
+
+  input.addEventListener('blur', () => {
+    setTimeout(() => {
+      box.hidden = true;
+      // 선택하지 않고 닫았을 때 기존 선택 이름으로 복원
+      if (selected[which]) input.value = selected[which].name;
+    }, 150);
+  });
+}
+
+setupSearch('from');
+setupSearch('to');
+
+$('gps').addEventListener('click', () => {
+  if (!navigator.geolocation) {
+    $('gpsMsg').textContent = '이 브라우저에서는 위치 기능을 지원하지 않아요.';
+    return;
+  }
+  const btn = $('gps');
+  btn.disabled = true;
+  btn.textContent = '확인 중';
+  $('gpsMsg').textContent = '';
+
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      selected.from = {
+        name: '내 위치',
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude
+      };
+      $('from').value = '내 위치';
+      btn.disabled = false;
+      btn.textContent = '내 위치';
+      changed();
+    },
+    err => {
+      btn.disabled = false;
+      btn.textContent = '내 위치';
+      $('gpsMsg').textContent =
+        err.code === 1
+          ? '위치 권한이 꺼져 있어요. 브라우저 설정에서 위치 접근을 허용해 주세요.'
+          : '현재 위치를 불러오지 못했어요. 다시 시도해 주세요.';
+    },
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+  );
+});
 
 function calc() {
   if (['d', 'b1', 'b2', 'r', 'e'].some(id => $(id).value === '')) {
@@ -215,32 +393,10 @@ function walk() {
   }).join('');
 }
 
-const known = {
-  '엔조이 인형뽑기': [37.4286946, 126.9931822],
-  '코피 (카페)': [37.4285909, 126.991521],
-  '커피케빈 (과천타워)': [37.4269383, 126.9919919],
-  '정부과천청사역 11번 출구': [37.428646, 126.991725],
-  '범계역 2번 출구': [37.389854, 126.950627],
-  '투썸플레이스 관문로 92': [37.4295034, 126.9909993],
-  '정부과천청사역 1번 출구': [37.426502, 126.989778],
-  '과천역 1번 출구': [37.433652, 126.99767],
-  '정부과천청사역 5번 출구': [37.4248663, 126.9907564],
-  '과천문원중학교': [37.4231454, 126.995691]
-};
-
-function dist(A, B) {
-  return Math.round(Math.hypot((A[0] - B[0]) * 111000, (A[1] - B[1]) * 88400) / 10) * 10;
-}
-function real(a, b) {
-  const s = { '과천문원중학교|투썸플레이스 관문로 92': 1300, '과천문원중학교|정부과천청사역 5번 출구': 515 };
-  return s[a + '|' + b] || s[b + '|' + a];
-}
-
 function places() {
-  const a = $('from').value.trim(), b = $('to').value.trim();
-  const A = known[a], B = known[b];
+  const A = selected.from, B = selected.to;
   const l = document.querySelectorAll('.nv'), e = encodeURIComponent;
-  const ok = A && B && a !== b;
+  const ok = A && B && routeKey(A, B) !== routeKey(B, B);
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   ['walk', 'public'].forEach((m, i) => {
@@ -248,30 +404,30 @@ function places() {
     if (!isMobile) {
       l[i].target = '_blank';
       l[i].rel = 'noopener';
-      l[i].href = ok ? `https://map.naver.com/p/search/${e(b)}` : `https://map.naver.com/p/search/${e(a)}`;
+      l[i].href = B ? `https://map.naver.com/p/search/${e(B.name)}` : 'https://map.naver.com';
     } else {
       l[i].removeAttribute('target');
       const path = ok
-        ? `route/${m}?slat=${A[0]}&slng=${A[1]}&sname=${e(a)}&dlat=${B[0]}&dlng=${B[1]}&dname=${e(b)}&appname=${APP_NAME}`
-        : `search?query=${e(a)}&appname=${APP_NAME}`;
+        ? `route/${m}?slat=${A.lat}&slng=${A.lng}&sname=${e(A.name)}&dlat=${B.lat}&dlng=${B.lng}&dname=${e(B.name)}&appname=${APP_NAME}`
+        : `search?query=${e(A.name)}&appname=${APP_NAME}`;
       l[i].href = /Android/i.test(navigator.userAgent)
         ? `intent://${path}#Intent;scheme=nmap;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.nhn.android.nmap;end`
         : `nmap://${path}`;
     }
     l[i].textContent = ok ? `네이버지도로 ${i ? '대중교통' : '도보'} 길찾기` : '네이버지도에서 출발지 찾기';
   });
-  l[2].href = 'https://map.naver.com/p/search/' + e(b);
+  l[2].href = B ? 'https://map.naver.com/p/search/' + e(B.name) : 'https://map.naver.com';
   l[2].textContent = '웹에서 도착지 찾기';
 }
 
 async function changed() {
   const mySeq = ++reqSeq;
-  const a = $('from').value.trim(), b = $('to').value.trim();
-  const A = known[a], B = known[b];
-  const ok = A && B && a !== b;
+  const A = selected.from, B = selected.to;
+  const same = A && B && Math.abs(A.lat - B.lat) < 0.00001 && Math.abs(A.lng - B.lng) < 0.00001;
+  const ok = A && B && !same;
 
   ['d', 'b1', 'b2', 'r', 'e'].forEach(id => $(id).value = '');
-  $('route').textContent = a + ' → ' + b;
+  $('route').textContent = (A?.name || '') + ' → ' + (B?.name || '');
   places();
   calc();
 
@@ -286,8 +442,7 @@ async function changed() {
     return;
   }
 
-  // 먼저 임시 값으로 즉시 표시한 뒤 실제 TMAP 도보 거리·횡단보도 개수로 갱신
-  const fallbackDist = real(a, b) || dist(A, B);
+  const fallbackDist = real(A.name, B.name) || dist(A, B);
   $('wd').value = fallbackDist;
   $('distTag').textContent = '불러오는 중';
   $('distVal').textContent = `${fallbackDist.toLocaleString()}m`;
@@ -295,8 +450,8 @@ async function changed() {
   $('distNote').textContent = `TMAP 실제 도보 거리를 불러오는 중이에요... (임시 ${fallbackDist.toLocaleString()}m)`;
   walk();
 
-  const { distance, crosswalks, source } = await fetchWalkDistance(a, b, A, B);
-  if (mySeq !== reqSeq) return; // 사용자가 이미 다른 구간으로 바꿨으면 무시
+  const { distance, crosswalks, source } = await fetchWalkDistance(A, B);
+  if (mySeq !== reqSeq) return;
 
   $('wd').value = distance;
   $('distVal').textContent = `${distance.toLocaleString()}m`;
@@ -333,21 +488,18 @@ document.addEventListener('input', e => {
   calc();
   walk();
 });
-$('from').addEventListener('change', changed);
-$('to').addEventListener('change', changed);
+
 $('swap').addEventListener('click', () => {
-  const t = $('from').value;
-  $('from').value = $('to').value;
-  $('to').value = t;
+  const t = selected.from;
+  selected.from = selected.to;
+  selected.to = t;
+  $('from').value = selected.from.name;
+  $('to').value = selected.to.name;
   changed();
 });
 
-Object.keys(known).forEach(k => {
-  $('from').add(new Option(k, k));
-  $('to').add(new Option(k, k));
-});
-$('from').value = '정부과천청사역 1번 출구';
-$('to').value = '과천역 1번 출구';
+$('from').value = selected.from.name;
+$('to').value = selected.to.name;
 changed();
 </script>
 </body>
