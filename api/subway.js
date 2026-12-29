@@ -20,7 +20,6 @@ const LINE_MAP = {
 
 function cleanStationName(raw) {
   let s = String(raw || "").trim();
-  // "정부과천청사역 11번 출구" -> "정부과천청사"
   s = s.replace(/\s*\d+번\s*출구.*$/g, "");
   s = s.replace(/\s*\(.*?\)\s*/g, "").trim();
   s = s.replace(/역$/, "").trim();
@@ -28,56 +27,70 @@ function cleanStationName(raw) {
 }
 
 export default async function handler(req, res) {
-  const key = process.env.SEOUL_SUBWAY_KEY;
-  if (!key) {
-    return res.status(500).json({ error: "SEOUL_SUBWAY_KEY가 설정되지 않았습니다." });
-  }
+  try {
+    const key = String(process.env.SEOUL_SUBWAY_KEY || "").trim();
+    if (!key) {
+      return res.status(500).json({ error: "SEOUL_SUBWAY_KEY가 설정되지 않았습니다." });
+    }
 
-  const station = cleanStationName(req.query.station);
-  if (!station) {
-    return res.status(400).json({ error: "역 이름을 입력해 주세요." });
-  }
+    const station = cleanStationName(req.query.station);
+    if (!station) {
+      return res.status(400).json({ error: "역 이름을 입력해 주세요." });
+    }
 
-  const url =
-    `http://swopenapi.seoul.go.kr/api/subway/${encodeURIComponent(key)}` +
-    `/json/realtimeStationArrival/0/20/${encodeURIComponent(station)}`;
+    const url =
+      `http://swopenapi.seoul.go.kr/api/subway/${encodeURIComponent(key)}` +
+      `/json/realtimeStationArrival/0/20/${encodeURIComponent(station)}`;
 
-  const apiRes = await fetch(url);
-  if (!apiRes.ok) {
-    return res.status(apiRes.status).json({ error: "지하철 도착 정보 호출 실패" });
-  }
+    const apiRes = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const rawText = await apiRes.text();
 
-  const data = await apiRes.json();
-  const list = data.realtimeArrivalList;
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      return res.status(502).json({
+        error: "서울시 API 응답이 JSON이 아닙니다.",
+        status: apiRes.status,
+        preview: rawText.slice(0, 300),
+      });
+    }
 
-  if (!Array.isArray(list) || list.length === 0) {
-    return res.status(200).json({
-      station,
-      trains: [],
-      message: data.message || data.RESULT?.MESSAGE || "도착 예정 열차 정보가 없어요.",
+    const list = data.realtimeArrivalList;
+    if (!Array.isArray(list) || list.length === 0) {
+      return res.status(200).json({
+        station,
+        trains: [],
+        message: data.message || data.RESULT?.MESSAGE || "도착 예정 열차 정보가 없어요.",
+      });
+    }
+
+    const trains = list
+      .map((t) => {
+        let sec = Number(t.barvlDt);
+        if (!Number.isFinite(sec) || sec <= 0) {
+          const m = String(t.arvlMsg2 || "").match(/(\d+)\s*분/);
+          const s = String(t.arvlMsg2 || "").match(/(\d+)\s*초/);
+          if (m || s) sec = (m ? Number(m[1]) * 60 : 0) + (s ? Number(s[1]) : 0);
+          else sec = 0;
+        }
+        return {
+          line: LINE_MAP[t.subwayId] || "전철",
+          trainLineNm: t.trainLineNm || "",
+          updnLine: t.updnLine || "",
+          arvlMsg2: t.arvlMsg2 || "",
+          barvlDt: sec,
+        };
+      })
+      .filter((t) => t.barvlDt > 0)
+      .sort((a, b) => a.barvlDt - b.barvlDt)
+      .slice(0, 6);
+
+    return res.status(200).json({ station, trains });
+  } catch (err) {
+    return res.status(500).json({
+      error: "서버 내부 오류",
+      detail: err?.message || String(err),
     });
   }
-
-  const trains = list
-    .map((t) => {
-      let sec = Number(t.barvlDt);
-      if (!Number.isFinite(sec) || sec <= 0) {
-        const m = String(t.arvlMsg2 || "").match(/(\d+)\s*분/);
-        const s = String(t.arvlMsg2 || "").match(/(\d+)\s*초/);
-        if (m || s) sec = (m ? Number(m[1]) * 60 : 0) + (s ? Number(s[1]) : 0);
-        else sec = 0;
-      }
-      return {
-        line: LINE_MAP[t.subwayId] || "전철",
-        trainLineNm: t.trainLineNm || "",
-        updnLine: t.updnLine || "",
-        arvlMsg2: t.arvlMsg2 || "",
-        barvlDt: sec,
-      };
-    })
-    .filter((t) => t.barvlDt > 0)
-    .sort((a, b) => a.barvlDt - b.barvlDt)
-    .slice(0, 6);
-
-  return res.status(200).json({ station, trains });
 }
