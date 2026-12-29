@@ -27,22 +27,26 @@ function cleanStationName(raw) {
 }
 
 export default async function handler(req, res) {
+  const region = process.env.VERCEL_REGION || "unknown";
   try {
     const key = String(process.env.SEOUL_SUBWAY_KEY || "").trim();
     if (!key) {
-      return res.status(500).json({ error: "SEOUL_SUBWAY_KEY가 설정되지 않았습니다." });
+      return res.status(500).json({ error: "SEOUL_SUBWAY_KEY가 설정되지 않았습니다.", region });
     }
 
     const station = cleanStationName(req.query.station);
     if (!station) {
-      return res.status(400).json({ error: "역 이름을 입력해 주세요." });
+      return res.status(400).json({ error: "역 이름을 입력해 주세요.", region });
     }
 
     const url =
       `http://swopenapi.seoul.go.kr/api/subway/${encodeURIComponent(key)}` +
-      `/json/realtimeStationArrival/0/20/${encodeURIComponent(station)}`;
+      `/json/realtimeStationArrival/0/10/${encodeURIComponent(station)}`;
 
-    const apiRes = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const apiRes = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+      signal: AbortSignal.timeout(12000),
+    });
     const rawText = await apiRes.text();
 
     let data;
@@ -51,6 +55,7 @@ export default async function handler(req, res) {
     } catch {
       return res.status(502).json({
         error: "서울시 API 응답이 JSON이 아닙니다.",
+        region,
         status: apiRes.status,
         preview: rawText.slice(0, 300),
       });
@@ -59,6 +64,7 @@ export default async function handler(req, res) {
     const list = data.realtimeArrivalList;
     if (!Array.isArray(list) || list.length === 0) {
       return res.status(200).json({
+        region,
         station,
         trains: [],
         message: data.message || data.RESULT?.MESSAGE || "도착 예정 열차 정보가 없어요.",
@@ -86,10 +92,11 @@ export default async function handler(req, res) {
       .sort((a, b) => a.barvlDt - b.barvlDt)
       .slice(0, 6);
 
-    return res.status(200).json({ station, trains });
+    return res.status(200).json({ region, station, trains });
   } catch (err) {
     return res.status(500).json({
       error: "서버 내부 오류",
+      region,
       detail: err?.message || String(err),
     });
   }
