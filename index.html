@@ -5,9 +5,9 @@
 <title>걸음 속도별 도착 비교</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-:root{color-scheme:light;--bg:#eef2f7;--card:#fff;--ink:#132238;--sub:#56657a;--line:#c9d3e0;--go:#1457d9;--warn:#a85400;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e1624;--card:#182336;--ink:#e8eef8;--sub:#9fb0c8;--line:#31415c;--go:#73a5ff;--warn:#ffb45c}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#0e1624;--card:#182336;--ink:#e8eef8;--sub:#9fb0c8;--line:#31415c;--go:#73a5ff;--warn:#ffb45c}
+:root{color-scheme:light;--bg:#eef2f7;--card:#fff;--ink:#132238;--sub:#56657a;--line:#c9d3e0;--go:#1457d9;--ok:#2b8a3e;--warn:#a85400;--miss:#c92a2a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e1624;--card:#182336;--ink:#e8eef8;--sub:#9fb0c8;--line:#31415c;--go:#73a5ff;--ok:#69db7c;--warn:#ffb45c;--miss:#ff8787}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0e1624;--card:#182336;--ink:#e8eef8;--sub:#9fb0c8;--line:#31415c;--go:#73a5ff;--ok:#69db7c;--warn:#ffb45c;--miss:#ff8787}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
 main{max-width:30rem;margin:auto;padding:1.25rem 1.25rem 3rem}
@@ -54,6 +54,19 @@ button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);background:
 #lightInfo{margin:.8rem 0 .6rem;padding:.55rem .85rem;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:.95rem;color:var(--sub);display:flex;justify-content:space-between;align-items:center;gap:.5rem}
 #lightInfo b{color:var(--ink);white-space:nowrap}
 #gpsMsg{margin:.3rem 0 0;min-height:1em;color:var(--warn)}
+#subwayBox{margin:1.25rem 0}
+.sub-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem}
+.sub-head h2{margin:0}
+.sub-head button{min-height:36px;padding:0 .75rem;font-size:.85rem;font-weight:700}
+.train-card{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--go);border-radius:8px;padding:.75rem .9rem;margin-bottom:.6rem}
+.train-top{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem;margin-bottom:.45rem}
+.train-name{font-weight:700;font-size:.95rem}
+.train-eta{font-weight:800;color:var(--go);white-space:nowrap;font-size:.95rem}
+.margins{display:flex;flex-wrap:wrap;gap:.35rem}
+.chip{font-size:.8rem;padding:.2rem .5rem;border-radius:99px;border:1px solid var(--line);color:var(--sub);font-weight:600}
+.chip.ok{border-color:var(--ok);color:var(--ok)}
+.chip.tight{border-color:var(--warn);color:var(--warn)}
+.chip.miss{border-color:var(--miss);color:var(--miss);opacity:.85}
 </style>
 </head>
 <body>
@@ -88,6 +101,14 @@ button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);background:
 <p id="walkOut"></p>
 <small id="distNote">실제 도보 거리를 불러오는 중이에요...</small>
 
+<section id="subwayBox" hidden>
+  <div class="sub-head">
+    <h2 id="subwayTitle">실시간 지하철 도착 여유</h2>
+    <button type="button" id="subRefresh">새로고침</button>
+  </div>
+  <div id="subwayList" aria-live="polite"></div>
+</section>
+
 <h2>버스를 탈 때 비교</h2>
 <p id="route"></p>
 <p id="tip" aria-live="polite"></p>
@@ -112,7 +133,7 @@ button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);background:
     <label>달리기<input type="number" id="s2" value="9" min="1" step="0.5"></label>
   </fieldset>
 </details>
-<p><small>입력한 값과 TMAP 보행자 경로(거리·횡단보도)를 기준으로 계산해요. 실시간 버스 정보와 신호등 유무는 정확히 구분되지 않을 수 있어요.</small></p>
+<p><small>입력한 값과 TMAP 보행자 경로, 서울 열린데이터광장 실시간 지하철 도착정보를 기준으로 계산해요.</small></p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -121,7 +142,9 @@ const APP_NAME = 'walk-speed-app.vercel.app';
 const CACHE_KEY = 'tmap_walk_cache_v2';
 const memoryCache = new Map();
 let reqSeq = 0;
+let subSeq = 0;
 let currentLights = 0;
+let lastTrains = [];
 
 const known = {
   '엔조이 인형뽑기': [37.4286946, 126.9931822],
@@ -150,6 +173,12 @@ const selected = {
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const mins = (d, s) => d * 0.06 / s;
+const fmtSec = sec => {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60), r = s % 60;
+  return m > 0 ? (r > 0 ? `${m}분 ${r}초` : `${m}분`) : `${r}초`;
+};
+
 function light() {
   return Math.max(0, currentLights) * Math.max(0, +$('lw').value || 0) / 60;
 }
@@ -194,12 +223,8 @@ async function fetchWalkDistance(A, B) {
 
   try {
     const params = new URLSearchParams({
-      startX: A.lng,
-      startY: A.lat,
-      endX: B.lng,
-      endY: B.lat,
-      startName: A.name,
-      endName: B.name
+      startX: A.lng, startY: A.lat, endX: B.lng, endY: B.lat,
+      startName: A.name, endName: B.name
     });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -224,6 +249,71 @@ async function fetchWalkDistance(A, B) {
   }
 }
 
+function isSubwayStation(name) {
+  return /역(\s|$|\d)/.test(String(name || '').trim());
+}
+
+function renderSubwayMargins() {
+  if (!lastTrains.length) return;
+  const d = Math.max(0, parseFloat($('wd').value) || 0);
+  const waitSec = light() * 60;
+  const speeds = names.map((_, i) => parseFloat($('s' + i).value) || 0);
+
+  $('subwayList').innerHTML = lastTrains.map(t => {
+    const chips = names.map((n, i) => {
+      const s = speeds[i];
+      if (!s || !d) return `<span class="chip">${n}: –</span>`;
+      const walkSec = mins(d, s) * 60 + waitSec;
+      const diff = t.barvlDt - walkSec;
+      if (diff < 0) return `<span class="chip miss">${n}: 놓침</span>`;
+      if (diff < 60) return `<span class="chip tight">${n}: 여유 ${fmtSec(diff)} (아슬)</span>`;
+      return `<span class="chip ok">${n}: 여유 ${fmtSec(diff)}</span>`;
+    }).join('');
+
+    return `
+      <div class="train-card">
+        <div class="train-top">
+          <span class="train-name">${esc(t.line)} · ${esc(t.trainLineNm || t.updnLine)}</span>
+          <span class="train-eta">${fmtSec(t.barvlDt)} 후</span>
+        </div>
+        <div class="margins">${chips}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function fetchSubwayArrivals() {
+  const B = selected.to;
+  if (!B || !isSubwayStation(B.name)) {
+    $('subwayBox').hidden = true;
+    lastTrains = [];
+    return;
+  }
+  const mySeq = ++subSeq;
+  $('subwayBox').hidden = false;
+  $('subwayTitle').textContent = `실시간 지하철 · ${B.name}`;
+  $('subwayList').innerHTML = '<small>실시간 도착 정보를 불러오는 중이에요...</small>';
+
+  try {
+    const res = await fetch(`/api/subway?station=${encodeURIComponent(B.name)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (mySeq !== subSeq) return;
+    lastTrains = Array.isArray(data.trains) ? data.trains : [];
+    if (!lastTrains.length) {
+      $('subwayList').innerHTML = `<small>${esc(data.message || '현재 도착 예정 열차 정보가 없어요.')}</small>`;
+      return;
+    }
+    renderSubwayMargins();
+  } catch {
+    if (mySeq !== subSeq) return;
+    lastTrains = [];
+    $('subwayList').innerHTML = '<small>지하철 도착 정보를 불러오지 못했어요. 잠시 후 다시 눌러보세요.</small>';
+  }
+}
+
+$('subRefresh').addEventListener('click', fetchSubwayArrivals);
+
 function renderResults(which, items, emptyText) {
   const box = $(which + 'Res');
   if (!items.length) {
@@ -246,24 +336,15 @@ function setupSearch(which) {
   const box = $(which + 'Res');
 
   input.addEventListener('focus', () => {
-    if (!input.value.trim()) {
-      renderResults(which, favorites, '');
-    } else {
-      input.select();
-    }
+    if (!input.value.trim()) renderResults(which, favorites, '');
+    else input.select();
   });
 
   input.addEventListener('input', () => {
     const q = input.value.trim();
     clearTimeout(searchTimers[which]);
-    if (!q) {
-      renderResults(which, favorites, '');
-      return;
-    }
-    if (q.length < 2) {
-      renderResults(which, [], '2글자 이상 입력해 주세요.');
-      return;
-    }
+    if (!q) { renderResults(which, favorites, ''); return; }
+    if (q.length < 2) { renderResults(which, [], '2글자 이상 입력해 주세요.'); return; }
     renderResults(which, [], '검색 중...');
     searchTimers[which] = setTimeout(async () => {
       const mySeq = ++searchSeq[which];
@@ -296,7 +377,6 @@ function setupSearch(which) {
   input.addEventListener('blur', () => {
     setTimeout(() => {
       box.hidden = true;
-      // 선택하지 않고 닫았을 때 기존 선택 이름으로 복원
       if (selected[which]) input.value = selected[which].name;
     }, 150);
   });
@@ -317,11 +397,7 @@ $('gps').addEventListener('click', () => {
 
   navigator.geolocation.getCurrentPosition(
     pos => {
-      selected.from = {
-        name: '내 위치',
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude
-      };
+      selected.from = { name: '내 위치', lat: pos.coords.latitude, lng: pos.coords.longitude };
       $('from').value = '내 위치';
       btn.disabled = false;
       btn.textContent = '내 위치';
@@ -391,6 +467,7 @@ function walk() {
     const s = parseFloat($('s' + i).value);
     return s > 0 ? `<span class="big"><span>${n}</span><b>${Math.ceil(mins(d, s) + light())}분</b></span>` : '';
   }).join('');
+  renderSubwayMargins();
 }
 
 function places() {
@@ -436,6 +513,8 @@ async function changed() {
     $('distTag').textContent = '실제 거리';
     $('distVal').textContent = '–';
     updateLightUI(0, '–');
+    $('subwayBox').hidden = true;
+    lastTrains = [];
     $('hint').textContent = '서로 다른 출발지와 도착지를 선택해 주세요.';
     $('distNote').textContent = '출발지와 도착지를 다르게 선택하면 실제 거리를 불러와요.';
     walk();
@@ -449,6 +528,7 @@ async function changed() {
   updateLightUI(0, '불러오는 중...');
   $('distNote').textContent = `TMAP 실제 도보 거리를 불러오는 중이에요... (임시 ${fallbackDist.toLocaleString()}m)`;
   walk();
+  fetchSubwayArrivals();
 
   const { distance, crosswalks, source } = await fetchWalkDistance(A, B);
   if (mySeq !== reqSeq) return;
