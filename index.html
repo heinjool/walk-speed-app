@@ -39,6 +39,8 @@ select,button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);back
 .swap-row button{margin:0;white-space:nowrap;flex-shrink:0}
 #distBox{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:.4rem;padding:0 .8rem;background:var(--card);border:1.5px solid var(--line);border-radius:6px;font-size:.9rem;color:var(--sub)}
 #distBox b{font-size:1.05rem;color:var(--ink);white-space:nowrap}
+#lightInfo{margin:.8rem 0 .6rem;padding:.55rem .85rem;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:.95rem;color:var(--sub);display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+#lightInfo b{color:var(--ink);white-space:nowrap}
 </style>
 </head>
 <body>
@@ -51,7 +53,7 @@ select,button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);back
   <div id="distBox" aria-live="polite"><span id="distTag">실제 거리</span><b id="distVal">–</b></div>
 </div>
 <p id="nvWrap"><a class="nv" href="#">네이버지도로 도보 길찾기</a><a class="nv" href="#">네이버지도로 대중교통 길찾기</a><a class="nv" target="_blank" rel="noopener" href="#">웹에서 도착지 찾기</a></p>
-<label style="margin:.8rem 0;font-size:1.1rem;font-weight:700"><span>걸어가는 길의 신호등 (개)</span><input type="number" id="ln" value="0" min="0"></label>
+<div id="lightInfo" aria-live="polite"><span>횡단보도 (신호 추정)</span><b id="lightVal">–</b></div>
 <p id="walkOut"></p>
 <small id="distNote">실제 도보 거리를 불러오는 중이에요...</small>
 <h2>버스를 탈 때 비교</h2>
@@ -61,7 +63,7 @@ select,button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);back
 <label style="min-height:44px;cursor:pointer"><span>달리기도 추천받기</span><input type="checkbox" id="run"></label>
 <details>
   <summary>직접 입력하기 (신호 대기·거리·버스 시간·내 속도)</summary>
-  <label>신호등 하나당 대기 (초)<input type="number" id="lw" value="120" min="0"></label>
+  <label>신호등 하나당 대기 (초)<input type="number" id="lw" value="60" min="0"></label>
   <label>걸어갈 거리 (m)<input type="number" id="wd" value="480" min="0"></label>
   <p><small id="hint"></small></p>
   <fieldset><legend>이동 조건</legend>
@@ -77,20 +79,31 @@ select,button{color:var(--ink)!important;-webkit-text-fill-color:var(--ink);back
     <label>달리기<input type="number" id="s2" value="9" min="1" step="0.5"></label>
   </fieldset>
 </details>
-<p><small>입력한 값과 TMAP 보행자 경로 거리를 기준으로 계산해요. 실시간 버스 정보는 반영하지 않아요.</small></p>
+<p><small>입력한 값과 TMAP 보행자 경로(거리·횡단보도)를 기준으로 계산해요. 실시간 버스 정보와 신호등 유무는 정확히 구분되지 않을 수 있어요.</small></p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 const names = ['걷기', '빠른 걸음', '달리기'];
 const APP_NAME = 'walk-speed-app.vercel.app';
-const CACHE_KEY = 'tmap_walk_cache_v1';
+const CACHE_KEY = 'tmap_walk_cache_v2';
 const memoryCache = new Map();
 let reqSeq = 0;
+let currentLights = 0;
 
 // 입력한 시속(km/h)을 상·하단 카드 모두 동일하게 적용
 const mins = (d, s) => d * 0.06 / s;
 function light() {
-  return Math.max(0, +$('ln').value || 0) * Math.max(0, +$('lw').value || 0) / 60;
+  return Math.max(0, currentLights) * Math.max(0, +$('lw').value || 0) / 60;
+}
+function updateLightUI(count, note) {
+  currentLights = Math.max(0, Number(count) || 0);
+  if (note) {
+    $('lightVal').textContent = note;
+    return;
+  }
+  const waitMin = light();
+  const waitText = waitMin > 0 ? ` · 대기 약 ${Number.isInteger(waitMin) ? waitMin : waitMin.toFixed(1)}분` : '';
+  $('lightVal').textContent = `${currentLights}개${waitText}`;
 }
 
 function loadCache() {
@@ -107,12 +120,13 @@ function routeKey(A, B) {
 
 async function fetchWalkDistance(a, b, A, B) {
   const key = routeKey(A, B);
-  if (memoryCache.has(key)) return { distance: memoryCache.get(key), source: 'cache' };
+  if (memoryCache.has(key)) return { ...memoryCache.get(key), source: 'cache' };
 
   const stored = loadCache();
-  if (typeof stored[key] === 'number' && stored[key] > 0) {
-    memoryCache.set(key, stored[key]);
-    return { distance: stored[key], source: 'cache' };
+  const hit = stored[key];
+  if (hit && typeof hit.distance === 'number' && hit.distance > 0) {
+    memoryCache.set(key, hit);
+    return { ...hit, source: 'cache' };
   }
 
   try {
@@ -131,17 +145,19 @@ async function fetchWalkDistance(a, b, A, B) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const d = Number(data.totalDistance);
+    const crosswalks = Number.isFinite(Number(data.crosswalks)) ? Number(data.crosswalks) : 0;
     if (!Number.isFinite(d) || d <= 0) throw new Error('Invalid distance');
 
-    memoryCache.set(key, d);
-    stored[key] = d;
+    const entry = { distance: d, crosswalks };
+    memoryCache.set(key, entry);
+    stored[key] = entry;
     saveCache(stored);
-    return { distance: d, source: 'tmap' };
+    return { ...entry, source: 'tmap' };
   } catch (err) {
     console.warn('TMAP 실제 거리 조회 실패, 기본 거리 사용:', err);
     const saved = real(a, b);
-    if (saved) return { distance: saved, source: 'saved' };
-    return { distance: dist(A, B), source: 'straight' };
+    if (saved) return { distance: saved, crosswalks: 0, source: 'saved' };
+    return { distance: dist(A, B), crosswalks: 0, source: 'straight' };
   }
 }
 
@@ -230,7 +246,6 @@ function places() {
   ['walk', 'public'].forEach((m, i) => {
     l[i].style.display = (ok || i === 0) ? 'block' : 'none';
     if (!isMobile) {
-      // 데스크톱에서는 앱 스킴 대신 웹 네이버 지도로 연결
       l[i].target = '_blank';
       l[i].rel = 'noopener';
       l[i].href = ok ? `https://map.naver.com/p/search/${e(b)}` : `https://map.naver.com/p/search/${e(a)}`;
@@ -255,7 +270,6 @@ async function changed() {
   const A = known[a], B = known[b];
   const ok = A && B && a !== b;
 
-  $('ln').value = 0;
   ['d', 'b1', 'b2', 'r', 'e'].forEach(id => $(id).value = '');
   $('route').textContent = a + ' → ' + b;
   places();
@@ -265,35 +279,40 @@ async function changed() {
     $('wd').value = '';
     $('distTag').textContent = '실제 거리';
     $('distVal').textContent = '–';
+    updateLightUI(0, '–');
     $('hint').textContent = '서로 다른 출발지와 도착지를 선택해 주세요.';
     $('distNote').textContent = '출발지와 도착지를 다르게 선택하면 실제 거리를 불러와요.';
     walk();
     return;
   }
 
-  // 먼저 임시 값으로 즉시 표시한 뒤 실제 TMAP 도보 거리로 갱신
+  // 먼저 임시 값으로 즉시 표시한 뒤 실제 TMAP 도보 거리·횡단보도 개수로 갱신
   const fallbackDist = real(a, b) || dist(A, B);
   $('wd').value = fallbackDist;
   $('distTag').textContent = '불러오는 중';
   $('distVal').textContent = `${fallbackDist.toLocaleString()}m`;
+  updateLightUI(0, '불러오는 중...');
   $('distNote').textContent = `TMAP 실제 도보 거리를 불러오는 중이에요... (임시 ${fallbackDist.toLocaleString()}m)`;
   walk();
 
-  const { distance, source } = await fetchWalkDistance(a, b, A, B);
+  const { distance, crosswalks, source } = await fetchWalkDistance(a, b, A, B);
   if (mySeq !== reqSeq) return; // 사용자가 이미 다른 구간으로 바꿨으면 무시
 
   $('wd').value = distance;
   $('distVal').textContent = `${distance.toLocaleString()}m`;
   if (source === 'tmap' || source === 'cache') {
     $('distTag').textContent = '실제 거리';
-    $('hint').textContent = `TMAP 실제 도보 거리는 약 ${distance.toLocaleString()}m예요.`;
-    $('distNote').textContent = `TMAP 실제 도보 거리 ${distance.toLocaleString()}m 기준이에요.`;
+    updateLightUI(crosswalks);
+    $('hint').textContent = `TMAP 실제 도보 거리는 약 ${distance.toLocaleString()}m, 횡단보도는 ${crosswalks}개예요.`;
+    $('distNote').textContent = `TMAP 실제 도보 거리 ${distance.toLocaleString()}m · 횡단보도 ${crosswalks}개 기준이에요.`;
   } else if (source === 'saved') {
     $('distTag').textContent = '저장 거리';
+    updateLightUI(0, '미반영');
     $('hint').textContent = `저장한 도보 거리는 ${distance.toLocaleString()}m예요.`;
     $('distNote').textContent = `저장한 도보 거리 ${distance.toLocaleString()}m 기준이에요.`;
   } else {
     $('distTag').textContent = '직선거리';
+    updateLightUI(0, '미반영');
     $('hint').textContent = `직선거리는 약 ${distance.toLocaleString()}m예요. 실제 길은 더 길 수 있어요.`;
     $('distNote').textContent = `직선거리(약 ${distance.toLocaleString()}m) 기준이에요. 실제 길은 더 길 수 있어요.`;
   }
@@ -307,6 +326,9 @@ document.addEventListener('input', e => {
     $('distTag').textContent = '직접 입력';
     $('distVal').textContent = mv > 0 ? `${mv.toLocaleString()}m` : '–';
     $('distNote').textContent = `직접 입력한 거리 ${mv.toLocaleString()}m 기준이에요.`;
+  }
+  if (e.target.id === 'lw' && ($('distTag').textContent === '실제 거리')) {
+    updateLightUI(currentLights);
   }
   calc();
   walk();
