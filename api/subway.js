@@ -60,6 +60,7 @@ export default async function handler(req, res) {
       const msg2 = String(t.arvlMsg2 || '').trim();
       const rawSec = Number(t.barvlDt);
       let arrivalSec = null;
+      let isEstimated = false;
 
       if (Number.isFinite(rawSec) && rawSec > 0 && rawSec < 3600) {
         arrivalSec = rawSec;
@@ -68,6 +69,21 @@ export default async function handler(req, res) {
         const secMatch = msg2.match(/(\d+)\s*초/);
         if (minMatch || secMatch) {
           arrivalSec = (minMatch ? Number(minMatch[1]) * 60 : 0) + (secMatch ? Number(secMatch[1]) : 0);
+        } else {
+          const nthMatch = msg2.match(/\[?(\d+)\]?\s*번째\s*전역/);
+          if (nthMatch) {
+            arrivalSec = Number(nthMatch[1]) * 120; // 정거장당 약 2분 추정
+            isEstimated = true;
+          } else if (/전역\s*출발/.test(msg2)) {
+            arrivalSec = 90;
+            isEstimated = true;
+          } else if (/전역\s*(도착|진입)/.test(msg2)) {
+            arrivalSec = 120;
+            isEstimated = true;
+          } else if ((/당역/.test(msg2) || msg2.includes(cleanStation)) && /(진입|도착)/.test(msg2)) {
+            arrivalSec = 20;
+            isEstimated = true;
+          }
         }
       }
 
@@ -80,6 +96,7 @@ export default async function handler(req, res) {
         arvlMsg3: t.arvlMsg3 || '',
         barvlDt: arrivalSec !== null ? arrivalSec : null,
         arrivalSec,
+        isEstimated,
         recptnDt: t.recptnDt || ''
       };
     });
