@@ -1,106 +1,105 @@
-const LINE_MAP = {
-  "1001": "1호선",
-  "1002": "2호선",
-  "1003": "3호선",
-  "1004": "4호선",
-  "1005": "5호선",
-  "1006": "6호선",
-  "1007": "7호선",
-  "1008": "8호선",
-  "1009": "9호선",
-  "1032": "GTX-A",
-  "1063": "경의중앙선",
-  "1065": "공항철도",
-  "1067": "경춘선",
-  "1075": "수인분당선",
-  "1077": "신분당선",
-  "1092": "우이신설선",
-  "1093": "서해선",
-};
-
-function cleanStationName(raw) {
-  let s = String(raw || "").trim();
-  s = s.replace(/\s*\d+번\s*출구.*$/g, "");
-  s = s.replace(/\s*\(.*?\)\s*/g, "").trim();
-  s = s.replace(/역$/, "").trim();
-  return s;
-}
-
 export default async function handler(req, res) {
-  // 브라우저 및 Vercel 캐시 방지 -> 새로고침 시 항상 최신 데이터 조회
-  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-  res.setHeader("Pragma", "no-cache");
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
 
   try {
-    const key = String(process.env.SEOUL_SUBWAY_KEY || "").trim();
+    const key = (process.env.SEOUL_SUBWAY_KEY || '').trim();
     if (!key) {
-      return res.status(500).json({ error: "SEOUL_SUBWAY_KEY가 설정되지 않았습니다." });
+      return res.status(500).json({
+        station: '',
+        trains: [],
+        message: 'SEOUL_SUBWAY_KEY 환경변수가 설정되지 않았어요.'
+      });
     }
 
-    const station = cleanStationName(req.query.station);
-    if (!station) {
-      return res.status(400).json({ error: "역 이름을 입력해 주세요." });
+    const rawStation = String(req.query.station || '');
+    const cleanStation = rawStation
+      .replace(/\s*\d+번\s*출구.*$/, '')
+      .replace(/역\s*$/, '')
+      .trim();
+
+    if (!cleanStation) {
+      return res.status(400).json({
+        station: '',
+        trains: [],
+        message: '역 이름이 비어 있어요.'
+      });
     }
 
-    const url =
-      `http://swopenapi.seoul.go.kr/api/subway/${encodeURIComponent(key)}` +
-      `/json/realtimeStationArrival/0/20/${encodeURIComponent(station)}`;
-
+    const url = `http://swopenapi.seoul.go.kr/api/subway/${encodeURIComponent(key)}/json/realtimeStationArrival/0/20/${encodeURIComponent(cleanStation)}`;
     const apiRes = await fetch(url, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000)
     });
-    const rawText = await apiRes.text();
 
+    const rawText = await apiRes.text();
     let data;
     try {
       data = JSON.parse(rawText);
     } catch {
       return res.status(502).json({
-        error: "서울시 API 응답이 JSON이 아닙니다.",
-        status: apiRes.status,
-        preview: rawText.slice(0, 300),
-      });
-    }
-
-    const list = data.realtimeArrivalList;
-    if (!Array.isArray(list) || list.length === 0) {
-      return res.status(200).json({
-        station,
+        station: cleanStation,
         trains: [],
-        message: data.message || data.RESULT?.MESSAGE || "도착 예정 열차 정보가 없어요.",
+        message: '서울시 지하철 API 응답을 읽지 못했어요.'
       });
     }
 
-    const trains = list
-      .map((t) => {
-        let sec = Number(t.barvlDt);
-        // 9999초(166분 39초) 같은 비정상/임시 값은 무시하고 arvlMsg2에서 다시 추출
-        if (!Number.isFinite(sec) || sec <= 0 || sec >= 3600) {
-          const msg = String(t.arvlMsg2 || "");
-          const m = msg.match(/(\d+)\s*분/);
-          const s = msg.match(/(\d+)\s*초/);
-          if (m || s) sec = (m ? Number(m[1]) * 60 : 0) + (s ? Number(s[1]) : 0);
-          else sec = 0;
-        }
-        return {
-          line: LINE_MAP[t.subwayId] || "전철",
-          trainLineNm: t.trainLineNm || "",
-          updnLine: t.updnLine || "",
-          arvlMsg2: t.arvlMsg2 || "",
-          barvlDt: sec,
-          recptnDt: t.recptnDt || "",
-        };
-      })
-      .filter((t) => t.barvlDt > 0 && t.barvlDt < 3600)
-      .sort((a, b) => a.barvlDt - b.barvlDt)
-      .slice(0, 6);
+    const list = Array.isArray(data.realtimeArrivalList) ? data.realtimeArrivalList : [];
+    if (list.length === 0) {
+      const apiMsg = data.message || data.RESULT?.MESSAGE || '';
+      return res.status(200).json({
+        station: cleanStation,
+        trains: [],
+        message: apiMsg || '현재 도착 예정 열차 정보가 없어요.'
+      });
+    }
 
-    return res.status(200).json({ station, trains });
+    const trains = list.map((t) => {
+      const msg2 = String(t.arvlMsg2 || '').trim();
+      const rawSec = Number(t.barvlDt);
+      let arrivalSec = null;
+
+      if (Number.isFinite(rawSec) && rawSec > 0 && rawSec < 3600) {
+        arrivalSec = rawSec;
+      } else {
+        const minMatch = msg2.match(/(\d+)\s*분/);
+        const secMatch = msg2.match(/(\d+)\s*초/);
+        if (minMatch || secMatch) {
+          arrivalSec = (minMatch ? Number(minMatch[1]) * 60 : 0) + (secMatch ? Number(secMatch[1]) : 0);
+        }
+      }
+
+      return {
+        subwayId: t.subwayId || '',
+        trainLineNm: t.trainLineNm || '',
+        updnLine: t.updnLine || '',
+        btrainSttus: t.btrainSttus || '',
+        arvlMsg2: msg2,
+        arvlMsg3: t.arvlMsg3 || '',
+        barvlDt: arrivalSec !== null ? arrivalSec : null,
+        arrivalSec,
+        recptnDt: t.recptnDt || ''
+      };
+    });
+
+    trains.sort((a, b) => {
+      if (a.arrivalSec !== null && b.arrivalSec !== null) return a.arrivalSec - b.arrivalSec;
+      if (a.arrivalSec !== null) return -1;
+      if (b.arrivalSec !== null) return 1;
+      return 0;
+    });
+
+    return res.status(200).json({
+      station: cleanStation,
+      updatedAt: list[0]?.recptnDt || '',
+      trains
+    });
   } catch (err) {
     return res.status(500).json({
-      error: "서버 내부 오류",
-      detail: err?.message || String(err),
+      station: '',
+      trains: [],
+      message: '지하철 정보를 불러오는 중 오류가 발생했어요.'
     });
   }
 }
