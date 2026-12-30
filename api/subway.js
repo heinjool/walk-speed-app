@@ -50,6 +50,7 @@ export default async function handler(req, res) {
       const apiMsg = data.message || data.RESULT?.MESSAGE || '';
       return res.status(200).json({
         station: cleanStation,
+        updatedAt: '',
         trains: [],
         message: apiMsg || '현재 도착 예정 열차 정보가 없어요.'
       });
